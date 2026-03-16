@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SNFBshoter</title>
+<style>
+html,body{ height:100%; margin:0; background:#000; overflow:hidden; font-family:Arial,sans-serif; color:#fff; }
+#gameWrap{ position:relative; height:100vh; width:100vw; }
+canvas{ display:block; background:url("mrd7stj7vtv71.png") center/cover no-repeat; }
+
+#startScreen{
+  position:fixed; top:0; left:0; width:100%; height:100%;
+  background:rgba(0,0,0);
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  gap:20px; z-index:100; text-align:center;
+}
+#startScreen button{ padding:10px 20px; font-size:20px; border-radius:8px; border:none; background:#333; color:#fff; cursor:pointer; }
+
+.controls{ position:fixed; left:50%; bottom:12px; transform:translateX(-50%); display:flex; gap:12px; z-index:20; user-select:none; }
+.btn{ width:80px; height:48px; border-radius:8px; border:none; font-size:16px; background:rgba(255,255,255,0.1); color:#fff; box-shadow:0 2px 6px #000; }
+#hud{ position:fixed; left:12px; top:12px; z-index:20; font-size:18px; }
+
+/* Vídeo centralizado e menor */
+#scareVideo {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 80%;
+  height: auto;
+  max-height: 80vh;
+  object-fit: contain;
+  display: none;
+  z-index: 999;
+  background: #000;
+}
+#scareBg {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: #000;
+  display: none;
+  z-index: 998; /* atrás do vídeo que é 999 */
+}
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <h1>SNFBshoter</h1>
+  <button id="startBtn">Iniciar</button>
+  <p style="opacity:0.8; font-size:14px">feito por Rianzao</p>
+</div>
+
+<div id="gameWrap">
+  <canvas id="gameCanvas"></canvas>
+  <button id="retryBtn" style="
+    position:absolute;
+    top: calc(50% + 80px);
+    left:50%;
+    transform:translateX(-50%);
+    padding:14px 28px;
+    font-size:22px;
+    border-radius:10px;
+    border:none;
+    background:#444;
+    color:#fff;
+    cursor:pointer;
+    display:none;
+    z-index:200;
+  ">Reiniciar</button>
+
+  <div class="controls">
+    <button id="leftBtn" class="btn">Esquerda</button>
+    <button id="rightBtn" class="btn">Direita</button>
+  </div>
+
+  <div id="hud">Pontos: <span id="score">0</span></div>
+</div>
+<div id="scareBg"></div>
+<video id="scareVideo" src="AhaTik_toe_killer_6802f09e-6fa5-4f72-bb70-0a0b82c77dde_.mp4"></video>
+
+<audio id="bgMusic" src="musica.mp3" loop></audio>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+let W = canvas.width = innerWidth;
+let H = canvas.height = innerHeight;
+
+addEventListener('resize', ()=>{ W = canvas.width = innerWidth; H = canvas.height = innerHeight; });
+
+let skinSet = 1;
+let gameStarted = false;
+
+const playerFiles = [
+  null,
+  "Screenshot_20260315-215053.png",
+  "Screenshot_20251122-175628.png",
+  "Screenshot_20251122-180546.png",
+  "IMG-20251012-WA0029.jpg"
+];
+const enemyFiles = [
+  null,
+  "images (54).jpeg",
+  "Screenshot_20251120-224110.png",
+  "Screenshot_20251120-232031.png",
+  "Screenshot_20251121-000043.png"
+];
+const bulletFile = "1763912028866.png";
+
+const playerImgs = [null, null, null, null, null];
+const enemyImgs  = [null, null, null, null, null];
+let bulletImg = null;
+
+function createImage(path){ const img = new Image(); img.src = path; return img; }
+
+function preloadAll(){
+  for(let i=1;i<=4;i++){
+    playerImgs[i] = createImage(playerFiles[i]);
+    enemyImgs[i]  = createImage(enemyFiles[i]);
+  }
+  bulletImg = createImage(bulletFile);
+}
+preloadAll();
+
+const ship = { w:50, h:50, x:W/2, y:H-120, speed:6 };
+const bullets = [];
+const enemies = [];
+let score = 0;
+let gameOver = false;
+let lastSpawn = 0;
+let lastTime = performance.now();
+let leftDown = false, rightDown = false;
+
+document.getElementById("leftBtn").addEventListener("pointerdown", ()=> leftDown = true);
+document.getElementById("leftBtn").addEventListener("pointerup",   ()=> leftDown = false);
+document.getElementById("rightBtn").addEventListener("pointerdown",()=> rightDown = true);
+document.getElementById("rightBtn").addEventListener("pointerup",  ()=> rightDown = false);
+
+addEventListener("keydown", e=>{ if(e.code==="ArrowLeft") leftDown=true; if(e.code==="ArrowRight") rightDown=true; });
+addEventListener("keyup",   e=>{ if(e.code==="ArrowLeft") leftDown=false; if(e.code==="ArrowRight") rightDown=false; });
+
+function shoot(){
+  if(gameOver || !gameStarted) return;
+  bullets.push({ x:ship.x, y:ship.y-ship.h/2, w:14, h:24, speed:500 });
+}
+setInterval(()=> shoot(), 700);
+
+document.getElementById("startBtn").onclick = ()=>{
+  document.getElementById("startScreen").style.display = "none";
+  gameStarted = true;
+  spawnEnemy();
+
+  const bg = document.getElementById("bgMusic");
+  bg.volume = 1;
+  bg.play().catch(()=>{});
+};
+
+function spawnEnemy(){
+  enemies.push({
+    x: Math.random()*(W-50)+25,
+    y: -60,
+    w: 50, h: 50,
+    speed: 100 + Math.random()*90
+  });
+}
+
+function col(a,b){
+  return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+}
+
+function update(dt){
+  if(gameOver) return;
+  if(gameStarted){
+    if(leftDown)  ship.x -= ship.speed*(dt/16);
+    if(rightDown) ship.x += ship.speed*(dt/16);
+    ship.x = Math.max(ship.w/2, Math.min(W-ship.w/2, ship.x));
+
+    bullets.forEach(b=> b.y -= b.speed*(dt/1000));
+    enemies.forEach(e=> e.y += e.speed*(dt/1000));
+
+    for(let i=enemies.length-1;i>=0;i--){
+      const e = enemies[i];
+      if(e.y > H-40){ gameOver=true; break; }
+      if(Math.abs(e.x-ship.x)<50 && Math.abs(e.y-ship.y)<50){ gameOver=true; break; }
+
+      for(let j=bullets.length-1;j>=0;j--){
+        const b = bullets[j];
+        if(col({x:e.x-25,y:e.y-25,w:50,h:50},{x:b.x-7,y:b.y-12,w:14,h:24})){
+          enemies.splice(i,1);
+          bullets.splice(j,1);
+          score++;
+          document.getElementById("score").textContent = score;
+
+          if(score === 69){
+  const vid = document.getElementById("scareVideo");
+  const bg = document.getElementById("bgMusic");
+  const scareBg = document.getElementById("scareBg");
+
+  bg.pause();
+  bg.currentTime = 0;
+
+  scareBg.style.display = "block"; // fundo preto aparece
+  vid.style.display = "block";
+  vid.currentTime = 0;
+  vid.play();
+}
+          break;
+        }
+      }
+    }
+
+    lastSpawn += dt;
+    if(lastSpawn > 1000){ lastSpawn = 0; spawnEnemy(); }
+  }
+}
+
+function draw(){
+  ctx.clearRect(0,0,W,H);
+
+  bullets.forEach(b=>{
+    if(bulletImg.complete && bulletImg.naturalWidth>0)
+      ctx.drawImage(bulletImg, b.x-7, b.y-12, 14, 24);
+  });
+
+  enemies.forEach(e=>{
+    const img = enemyImgs[skinSet];
+    if(img.complete && img.naturalWidth>0)
+      ctx.drawImage(img, e.x-25, e.y-25, 50, 50);
+  });
+
+  const p = playerImgs[skinSet];
+  if(p.complete && p.naturalWidth>0)
+    ctx.drawImage(p, ship.x-25, ship.y-25, 50, 50);
+
+  if(gameOver){
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = "#fff";
+    ctx.font = "36px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", W/2, H/2);
+    document.getElementById("retryBtn").style.display = "block";
+  }
+}
+
+function loop(now){
+  const dt = now - lastTime;
+  lastTime = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+document.getElementById("retryBtn").onclick = ()=>{
+  document.getElementById("retryBtn").style.display = "none";
+  bullets.length = 0;
+  enemies.length = 0;
+  score = 0;
+  document.getElementById("score").textContent = score;
+  ship.x = W/2;
+  ship.y = H-120;
+  gameOver = false;
+  gameStarted = true;
+  lastSpawn = 0;
+  spawnEnemy();
+};
+</script>
+</body>
+</html>
